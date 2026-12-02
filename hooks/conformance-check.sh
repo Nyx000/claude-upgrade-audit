@@ -1,11 +1,10 @@
 #!/usr/bin/env bash
-# SessionStart hook: nudge when the Anthropic conformance audit is stale.
-# Four triggers, deliberately NOT equal in cost — the message names the scope so a
+# SessionStart hook: nudge when the claude-upgrade-audit ledger is behind this machine.
+# Three triggers, deliberately NOT equal in cost; the message names the scope so a
 # cheap trigger doesn't read like an expensive one:
-#   model change   -> full re-derivation (the doctrine block is entirely model-calibrated)
-#   version change -> mechanics scan only (env vars, tool names, feature floors)
-#   plugin change  -> override-expiry check (a version-gated override may be retirable)
-#   90 days        -> periodic, catches silent doc revisions
+#   model change   -> re-check standing instructions against the new model's guidance
+#   version change -> mechanics scan of the changelog (hooks, settings, env vars)
+#   plugin change  -> diff the plugin's skills and hooks against the audited version
 # Prints nothing when current. Always exits 0 — a hook must never block a session start.
 # macOS/Linux counterpart to conformance-check.ps1.
 
@@ -20,7 +19,6 @@ ledger="$HOME/.claude/CONFORMANCE-$host.md"
 field() { sed -n "s/^- \*\*$1:\*\* *//p" "$ledger" | head -1; }
 
 # First token only, as the .ps1 port does: the line carries prose after the date
-audited_date=$(field "Last audited" | awk '{print $1}')
 audited_ver=$(field "Claude Code" | grep -oE '^[0-9][0-9.]*')
 audited_model=$(field "Model audited")
 audited_ids=$(field "Model ids audited")
@@ -48,10 +46,10 @@ fi
 if [ -n "$model" ]; then
   if [ -n "$audited_ids" ]; then
     if ! printf '%s' "$audited_ids" | tr ',' '\n' | sed 's/^[ `]*//; s/[ `]*$//' | grep -qixF "$model"; then
-      add "MODEL now '$model' (not in audited ids: $audited_ids) - full re-derivation"
+      add "MODEL now '$model' (not in audited ids: $audited_ids) - model audit"
     fi
   elif ! printf '%s' "$audited_model" | grep -qF "$model"; then
-    add "MODEL now '$model' (ledger: '$audited_model') - full re-derivation"
+    add "MODEL now '$model' (ledger: '$audited_model') - model audit"
   fi
 fi
 
@@ -62,7 +60,7 @@ if [ -n "$current_ver" ] && [ -n "$audited_ver" ] && [ "$current_ver" != "$audit
 fi
 
 # Plugin drift — ANY plugin, not a named list. A plugin installed after the last
-# audit can ship superseded instruction classes just as easily as an updated one.
+# audit can ship stale instructions or new hooks just as easily as an updated one.
 # Read from installed_plugins.json, not the cache dirs: an uninstall leaves its cache
 # dir behind, so the old directory scan reported removed plugins as installed (A69).
 # awk over Claude Code's pretty-printed file, because jq and python3 may be absent.
@@ -87,28 +85,10 @@ if [ -f "$manifest" ]; then
   done <<EOF
 $pairs
 EOF
-  [ -n "$changed" ] && add "plugins changed: $changed - re-scan for superseded classes"
-  [ -n "$added" ] && add "plugins NEW since audit: $added - never scanned"
+  [ -n "$changed" ] && add "plugins changed: $changed - diff its skills and hooks"
+  [ -n "$added" ] && add "plugins NEW since audit: $added - never audited"
 fi
 
-# Age — weakest signal, catches silent doc revisions
-# Gating this on python3 made the trigger vanish silently where python3 is absent —
-# stock macOS before the Xcode CLT is fully installed, which bootstrap.sh only REPORTS
-# rather than installs. The ps1 port uses [datetime]::ParseExact and has no such
-# dependency, so one of four documented triggers was dead on one platform only, with no
-# output saying so. date(1) is present everywhere; BSD form first, GNU form as fallback.
-if [ -n "$audited_date" ]; then
-  aud_s=$(date -j -f %Y-%m-%d "$audited_date" +%s 2>/dev/null || date -d "$audited_date" +%s 2>/dev/null)
-  if [ -n "$aud_s" ]; then
-    age=$(( ( $(date +%s) - aud_s ) / 86400 ))
-    if [ "$age" -gt 90 ] 2>/dev/null; then
-      add "$age days since last audit - periodic"
-    fi
-  else
-    add "age check SKIPPED - date(1) could not parse audit date '$audited_date'"
-  fi
-fi
-
-[ -n "$reasons" ] && echo "Conformance audit stale: $reasons. Run the 'anthropic-conformance' skill; ledger at $ledger"
+[ -n "$reasons" ] && echo "Upgrade audit due: $reasons. Run the 'claude-upgrade-audit' skill; ledger at $ledger"
 
 exit 0

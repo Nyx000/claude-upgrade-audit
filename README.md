@@ -1,75 +1,52 @@
-# claude-conformance
+# claude-upgrade-audit
 
-A model-conformance layer for Claude Code. It keeps every locally installed instruction source (plugin skills, your own skills, agents, output styles, and CLAUDE.md itself) aligned with Anthropic's current published guidance for the model you are actually running.
+A Claude Code skill to run when the model or Claude Code itself changes. It re-checks your instructions, hooks and settings against Anthropic's current guidance and the release changelog, and records each decision in a ledger so the next audit starts from decisions instead of from zero.
 
-## The problem
+## Why
 
-Claude Code has no mechanism that tells a plugin which model it is running against. There is no compatibility field in `plugin.json`, no model interpolation variable, and no hook that can filter or correct a skill's instructions before the model reads them. Every plugin ships one instruction set for every model, forever.
+Instructions written for one model outlive it. Rules that helped earlier models (mandatory verification steps, standing review gates, delegate by default) tend to make current ones slower and more rigid, and Anthropic's own guidance now says to remove them. Meanwhile each Claude Code release adds hook events, settings and defaults that can quietly change what your config does.
 
-That mattered less when models changed slowly. It matters a lot now: Anthropic's prompting guidance for Claude Opus 5 explicitly says to *remove* instruction patterns that earlier models needed. Mandatory verification steps, standing review gates, and delegate-by-default rules were written against models that under-delivered. On current models they cause over-verification, wasted subagent spawns, and token burn with no quality gain. Anthropic said this about their own scaffolding when they cut over 80% of Claude Code's system prompt, noting they "were overconstraining Claude Code, both through our system prompt and in our CLAUDE.md files and skills."
+The payoff is uneven, and that is the point of running it on demand. A setup that has never been audited usually has a lot to delete. A setup that has been cleaned gets small passes: a few changelog lines that matter, a decision recorded, done.
 
-The diagnosis is public. What this repo adds is the measurement and the correction: which of *your* installed instructions are superseded, and a mechanism that applies the current model's doctrine from the one layer that outranks every plugin.
+## What `/doctor` covers and what this adds
 
-## How it works
+Claude Code's built-in `/doctor prompt-audit` reads CLAUDE.md files, skills, agents and commands for patterns written for older models, stale paths and contradictions. Use it; the skill starts by asking you to run it. This skill covers what that command does not:
 
-Claude Code's instruction precedence is: user instructions, then skills, then default behavior. A plugin's skill text cannot be edited durably (the plugin cache re-downloads on every release), but it can be outranked. This repo operates at the user-instruction layer, so no plugin needs to cooperate and plugins installed next month are covered the same as plugins installed today.
+- **Release mechanics.** Every changelog line since your last audit, read against your hooks, permission rules, settings and env vars.
+- **The live system prompt.** What the harness started or stopped supplying, which can make a local rule redundant or necessary again.
+- **A decision ledger.** Each finding gets one of three verdicts: CONFORM, OVERRIDE (a deliberate deviation, with the reason recorded) or DRIFT (an action to take). Recording overrides is what stops a later audit from reopening settled choices.
 
-Three pieces:
+## A worked example
 
-**`scripts/scan-superseded.py`** scans every instruction source on the machine for seven superseded instruction classes, each traceable to a specific line of Anthropic guidance (or explicitly marked as a local extension where it is not). It matches on what an instruction *does*, never on which plugin ships it. A hit is a line to read and rule on, not an automatic defect: the regexes deliberately over-match so nothing slips past.
-
-| Class | Superseded pattern | Source |
-|---|---|---|
-| A | Mandated verification before completion claims | "remove verification instructions; they cause over-verification" |
-| B | Standing review gates and subagent verification | "do not use subagents to verify or double-check your own work" |
-| C | Delegate-by-default | "delegate only for large, genuinely independent tracks; keep spawn counts low" |
-| D | Re-check / double-check instructions | "avoid instructing re-checks it already performs" |
-| E | Mandatory-invocation thresholds and ceremony | Local extension, marked arguable: Anthropic states no rule here |
-| F | Fixed-template padding in deliverables | "match length to what the task needs; do not pad" |
-| G | Instructions to reproduce internal reasoning in the response | Fable 5 and Opus 5.5: such prompts "can be declined with the `reasoning_extraction` category" |
-| H | Instructions to think less ("answer directly without deliberating") | Fable 5.2: such a line "didn't stop the model from thinking at `medium` and above"; lower the effort level instead. Not in the scanner yet |
-| I | Unscoped absolute cautions that pile up in memory, notes and instruction files | Fable 5.2: "delete the cautions whose reason no longer holds, and rewrite absolute rules so that they state their scope and reason". Not in the scanner yet |
-
-**`hooks/inject-model-profile.{ps1,sh}`** is a SessionStart hook that resolves the running model and prints the matching doctrine from `model-profiles/` into session context. It fires on startup, resume, clear, and compact, so the doctrine survives compaction. An unrecognized model gets a one-line "derive a profile" nudge rather than silently applied wrong rules. The model comes from the hook payload, then the `--model` flag of the parent process (a headless `claude -p` run sends no model in the payload), then `ANTHROPIC_MODEL`, then `settings.json`. Claude Code replaces hook output over 10,000 characters with a short preview, so the hook prints the profile body without its leading comment lines; keep each body under about 9,500 characters.
-
-**`hooks/conformance-check.{ps1,sh}`** is a staleness nudge with four deliberately unequal triggers: a model change (full re-derivation), a Claude Code version change (mechanics scan), any plugin update or new install (re-scan plus override-expiry check), and 90 days elapsed (catches silent doc revisions). It prints nothing when the audit is current.
-
-The audit procedure itself lives in `SKILL.md`, and its findings go to a dated per-machine ledger with three verdicts: CONFORM, OVERRIDE (deliberate, with the reason recorded), or DRIFT (unintentional, needs action). Recording overrides is what stops a later audit from re-litigating a decision already made. Every override is version-gated: it expires the day the upstream plugin ships a model-aware release.
-
-## The split that makes edits safe
-
-Files you own get fixed at the source: the superseded line is rewritten to say the right thing for the current model, with history in git and rationale in the ledger. Files you do not own (the plugin cache) are never edited, because the cache auto-updates and silently reverts your edit with no warning. Those are superseded from above instead. The residual cost is honest and bounded: the model still reads the superseded text and reconciles it against the doctrine, roughly 450 tokens of rule against the hundreds to thousands of tokens of unneeded verification *work* it suppresses.
+Claude Code 2.1.332 added a `PreSkillShellCommand` hook event. Its docs say `PreToolUse` "doesn't fire for injected commands", the shell commands a skill runs as it loads. On a machine whose push gate was a `PreToolUse` hook on Bash and PowerShell, that meant a skill's inline shell could push without passing the gate. The mechanics scan flagged the line; registering the same gate script on the new event closed it, and a throwaway skill with an inline push confirmed the block. `/doctor` would not see this: nothing in the instruction text was wrong.
 
 ## Install
 
-This repo is itself a Claude Code skill. Clone it into your skills directory:
+Clone it into your skills directory:
 
 ```
-git clone https://github.com/Nyx000/claude-conformance.git ~/.claude/skills/anthropic-conformance
+git clone https://github.com/Nyx000/claude-upgrade-audit.git ~/.claude/skills/claude-upgrade-audit
 ```
 
-Then register the two hooks in your `settings.json` under `SessionStart` (use the `.ps1` variants on Windows, `.sh` on macOS and Linux). The staleness check belongs under a `startup` matcher; the injector should have no matcher so it also fires on resume, clear, and compact. Run the scanner directly any time:
+Optionally register the staleness hook under `SessionStart` with a `startup` matcher (`hooks/conformance-check.ps1` on Windows, `hooks/conformance-check.sh` elsewhere). It prints one line when the Claude Code version, a plugin version or the model has moved past what the ledger records, naming the scope of audit that change needs, and nothing otherwise.
 
+The hook reads the ledger at `~/.claude/CONFORMANCE.md` (or `CONFORMANCE-<hostname>.md`). Start one with this header; the skill keeps it current:
+
+```markdown
+# Upgrade audit ledger
+
+- **Model audited:** Claude Opus 5.5
+- **Model ids audited:** `claude-opus-5-5`, `opus`
+- **Claude Code:** 2.1.334
+- **Plugins audited:** pyright-lsp 1.0.0, typescript-lsp 1.0.0
+- **Last audited:** 2026-12-01
 ```
-python3 ~/.claude/skills/anthropic-conformance/scripts/scan-superseded.py
-```
 
-## Status and honest scoping
+Then ask Claude to run the `claude-upgrade-audit` skill.
 
-Six profiles, each derived from Anthropic's prompting page for its model and matched by an anchored regex, so a model with no profile gets a nudge rather than a neighbour's doctrine:
+## Scope, honestly
 
-| Profile | Matches | Source |
-|---|---|---|
-| `haiku-5-5.md` | `claude-haiku-5-5` and the bare `haiku` alias, which Claude Code resolves to Haiku 5.5 | Prompting Claude Haiku 5.5 |
-| `sonnet-5-5.md` | `claude-sonnet-5-5` and the bare `sonnet` / `sonnet[1m]` aliases, which Claude Code resolves to Sonnet 5.5 | Prompting Claude Sonnet 5.5, on top of the Sonnet 5 page |
-| `opus-5-5.md` | `claude-opus-5-5` and the bare `opus` / `opus[1m]` / `opusplan` aliases, which Claude Code resolves to Opus 5.5 | Prompting Claude Opus 5.5, on top of the Opus 5 page it says still applies |
-| `opus-5.md` | an explicit `claude-opus-5` id only | Prompting Claude Opus 5 |
-| `fable-5-2.md` | `claude-fable-5-2`, `claude-mythos-5-2` and the bare `fable` alias, which Claude Code resolves to Fable 5.2 | Prompting Claude Fable 5.2; standalone, nothing inherited from the 5/5.1 profile |
-| `fable-5.md` | Fable and Mythos 5 and 5.1 by explicit id | Prompting Claude Fable 5, with a 5.1 delta |
-
-The profiles differ where the vendor pages do: the Fable 5 and 5.1 guidance says to use subagents frequently, the Fable 5.2 page says to review standing instructions to delegate because subagents can be a large share of a session's cost, and the Opus pages say to keep delegation to large independent tracks. A point release gets its own derivation: the Fable 5 profile matched 5.2 by regex for a day and injected guidance the 5.2 page reverses.
-
-The simplest version of this idea is a grep for "verify" and "double-check" followed by deleting what you find. The scanner is a nicer, testable, classified version of that grep, not a different idea. The parts that are genuinely additive: the class taxonomy with per-class source lines, the three-verdict ledger, version-gated overrides, and the model-matched injection that survives compaction.
+This is a procedure, not an analyzer. The judgment calls are the model's and yours; the skill makes sure the right sources get read and the decisions get written down. An earlier version also shipped a pattern scanner and injected per-model guidance into every session. Both were removed: `/doctor prompt-audit` does the scanning better, and the injection cost context in every session to restate guidance the harness mostly supplies.
 
 ## License
 

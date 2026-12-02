@@ -1,10 +1,9 @@
-# SessionStart hook: nudge when the Anthropic conformance audit is stale.
-# Four triggers, deliberately NOT equal in cost — the message names the scope so a
+# SessionStart hook: nudge when the claude-upgrade-audit ledger is behind this machine.
+# Three triggers, deliberately NOT equal in cost; the message names the scope so a
 # cheap trigger doesn't read like an expensive one:
-#   model change   -> full re-derivation (the doctrine block is entirely model-calibrated)
-#   version change -> mechanics scan only (env vars, tool names, feature floors)
-#   plugin change  -> override-expiry check (a version-gated override may be retirable)
-#   90 days        -> periodic, catches silent doc revisions
+#   model change   -> re-check standing instructions against the new model's guidance
+#   version change -> mechanics scan of the changelog (hooks, settings, env vars)
+#   plugin change  -> diff the plugin's skills and hooks against the audited version
 # Prints nothing when current. Always exits 0 — a hook must never block a session start.
 
 $ErrorActionPreference = 'Stop'
@@ -17,7 +16,6 @@ try {
 
     $text = Get-Content $ledger -Raw
 
-    $auditedDate    = [regex]::Match($text, '(?m)^\-\s\*\*Last audited:\*\*\s*(\S+)').Groups[1].Value
     $auditedVersion = [regex]::Match($text, '(?m)^\-\s\*\*Claude Code:\*\*\s*([0-9][0-9.]*)').Groups[1].Value
     $auditedModel   = [regex]::Match($text, '(?m)^\-\s\*\*Model audited:\*\*\s*(.+?)\s*$').Groups[1].Value
     $auditedIds     = [regex]::Match($text, '(?m)^\-\s\*\*Model ids audited:\*\*\s*(.+?)\s*$').Groups[1].Value
@@ -49,10 +47,10 @@ try {
                 $ids = $auditedIds -split ',' | ForEach-Object { $_.Trim().Trim('`') }
                 $known = $ids | Where-Object { $_ -and $_.ToLower() -eq $model.ToLower() }
                 if (-not $known) {
-                    $reasons += "MODEL now '$model' (not in audited ids: $auditedIds) - full re-derivation"
+                    $reasons += "MODEL now '$model' (not in audited ids: $auditedIds) - model audit"
                 }
             } elseif ($auditedModel -notmatch [regex]::Escape($model)) {
-                $reasons += "MODEL now '$model' (ledger: '$auditedModel') - full re-derivation"
+                $reasons += "MODEL now '$model' (ledger: '$auditedModel') - model audit"
             }
         }
     } catch { }
@@ -66,7 +64,7 @@ try {
     } catch { }
 
     # Plugin drift — ANY plugin, not a named list. A plugin installed after the last
-    # audit can ship superseded instruction classes just as easily as an updated one.
+    # audit can ship stale instructions or new hooks just as easily as an updated one.
     # Read from installed_plugins.json, not the cache dirs: an uninstall leaves its cache
     # dir behind, so the old directory scan reported removed plugins as installed (A69).
     try {
@@ -89,20 +87,13 @@ try {
                 if (-not $was.ContainsKey($name)) { $added += "$name $now" }
                 elseif ($was[$name] -ne $now)     { $changed += "$name $($was[$name]) -> $now" }
             }
-            if ($changed.Count) { $reasons += "plugins changed: $($changed -join ', ') - re-scan for superseded classes" }
-            if ($added.Count)   { $reasons += "plugins NEW since audit: $($added -join ', ') - never scanned" }
+            if ($changed.Count) { $reasons += "plugins changed: $($changed -join ', ') - diff its skills and hooks" }
+            if ($added.Count)   { $reasons += "plugins NEW since audit: $($added -join ', ') - never audited" }
         }
     } catch { }
 
-    # Age — weakest signal, catches silent doc revisions
-    try {
-        $d = [datetime]::ParseExact($auditedDate, 'yyyy-MM-dd', $null)
-        $age = [int]((Get-Date) - $d).TotalDays
-        if ($age -gt 90) { $reasons += "$age days since last audit - periodic" }
-    } catch { }
-
     if ($reasons.Count -gt 0) {
-        Write-Output ("Conformance audit stale: " + ($reasons -join '; ') + ". Run the 'anthropic-conformance' skill; ledger at ~/.claude/CONFORMANCE.md")
+        Write-Output ("Upgrade audit due: " + ($reasons -join '; ') + ". Run the 'claude-upgrade-audit' skill; ledger at ~/.claude/CONFORMANCE.md")
     }
 } catch { }
 
