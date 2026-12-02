@@ -32,7 +32,7 @@ The `conformance-check` SessionStart hook prints which trigger fired. Run the sc
 
 ### 3. Fetch and read
 
-- **Guidance:** every URL in the ledger's source manifest, in one parallel block. Fetch, do not snippet: a search summary of a guidance page is not the page. Then search the docs site for the model's name (`prompting-claude-<model>`, `<model> migration guide`), since an announcement does not always link its prompting page. Mark anything skipped as *not fetched*, with the date.
+- **Guidance:** every URL in the ledger's source manifest, in one parallel block. A first audit has no manifest yet: start it from Anthropic's prompting best-practices page, the prompting page and migration guide for each model you run, the effort page, Claude Code's hooks, sub-agents and model-config docs, and the changelog. Fetch, do not snippet: a search summary of a guidance page is not the page. Then search the docs site for the model's name (`prompting-claude-<model>`, `<model> migration guide`), since an announcement does not always link its prompting page. Mark anything skipped as *not fetched*, with the date.
 - **Changelog (mechanics scan):** read every line since the ledger's version, not a sample (`~/.claude/cache/changelog.md` or the upstream file). For a long range, a reader agent can list the candidate lines; the rulings stay with you. Look for: new or changed hook events, permission and bypass behavior, settings keys and defaults, env vars, compaction, skill and plugin loading, subagent model and effort. Each candidate line gets a row: what it changes here, and a verdict.
 - **Live system prompt:** compare this session's system prompt against what the last pass recorded. A section the harness stopped supplying can make a deleted local rule necessary again; a section it started supplying can make a local rule redundant.
 
@@ -61,11 +61,11 @@ Collapsing OVERRIDE into DRIFT re-opens settled decisions every pass and trains 
 
 ### 5. Write the ledger
 
-Update the findings, the actions, the manifest's fetch marks and the ledger header the staleness hook parses (`Claude Code`, `Plugins audited`, `Model ids audited`, `Last audited`), and append a row to the audit log. Report the delta out loud: what conforms, new drift, actions opened and closed. Then run the staleness hook by hand to confirm it is quiet.
+Update the findings, the actions, the manifest's fetch marks and the ledger header (the staleness hook parses `Model audited`, `Model ids audited`, `Claude Code` and `Plugins audited`; keep `Last audited` current for readers), and append a row to the audit log. Report the delta out loud: what conforms, new drift, actions opened and closed. Then run the staleness hook by hand to confirm it is quiet.
 
 ## The goal is to need this less
 
-Most of a first pass is removing scaffolding, not adding rules. Anthropic says the same: it cut Claude Code's own system prompt by over 80% for Claude 5 models with no measurable loss, and its prompt audit flags rules "added for an earlier model" as making agents slower or more rigid. Every instruction that compensates for a model's behavior has to be re-checked at every model change, so a rule you can delete is worth more than a rule you can justify. The end state is a CLAUDE.md carrying only personal preference; then a model change needs little more than a mechanics scan.
+Most of a first pass is removing scaffolding, not adding rules. Anthropic says the same: it cut Claude Code's own prompt for Opus 5 and Fable 5 by over 80% with no measurable loss on coding evals ("The new rules of context engineering for Claude 5 generation models", claude.dev, 2026-07-24). Every instruction that compensates for a model's behavior has to be re-checked at every model change, so a rule you can delete is worth more than a rule you can justify. The end state is a CLAUDE.md carrying only personal preference; then a model change needs little more than a mechanics scan.
 
 ## Traps
 

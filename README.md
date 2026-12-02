@@ -28,18 +28,43 @@ Clone it into your skills directory:
 git clone https://github.com/Nyx000/claude-upgrade-audit.git ~/.claude/skills/claude-upgrade-audit
 ```
 
-Optionally register the staleness hook under `SessionStart` with a `startup` matcher (`hooks/conformance-check.ps1` on Windows, `hooks/conformance-check.sh` elsewhere). It prints one line when the Claude Code version, a plugin version or the model has moved past what the ledger records, naming the scope of audit that change needs, and nothing otherwise.
+Optionally register the staleness hook under `SessionStart` with a `startup` matcher (`hooks/conformance-check.ps1` on Windows, `hooks/conformance-check.sh` elsewhere). It prints one line when the Claude Code version, a plugin version or the model has moved past what the ledger records, naming the scope of audit that change needs, and nothing otherwise. On Windows, in `~/.claude/settings.json`:
 
-The hook reads the ledger at `~/.claude/CONFORMANCE.md` (or `CONFORMANCE-<hostname>.md`). Start one with this header; the skill keeps it current:
+```json
+"hooks": {
+  "SessionStart": [
+    {
+      "matcher": "startup",
+      "hooks": [
+        {
+          "type": "command",
+          "command": "powershell",
+          "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "C:\\Users\\<you>\\.claude\\skills\\claude-upgrade-audit\\hooks\\conformance-check.ps1"],
+          "timeout": 15
+        }
+      ]
+    }
+  ]
+}
+```
+
+On macOS and Linux, use `"command": "\"$HOME/.claude/skills/claude-upgrade-audit/hooks/conformance-check.sh\""` with no `args`.
+
+The hook reads the ledger at `~/.claude/CONFORMANCE.md` (or `CONFORMANCE-<hostname>.md`). Start one with this header; the skill keeps it current. List model ids exactly as Claude Code reports them, including any `[1m]` suffix, or the hook nudges on every session:
 
 ```markdown
 # Upgrade audit ledger
 
 - **Model audited:** Claude Opus 5.5
-- **Model ids audited:** `claude-opus-5-5`, `opus`
+- **Model ids audited:** `claude-opus-5-5`, `claude-opus-5-5[1m]`, `opus`, `opus[1m]`
 - **Claude Code:** 2.1.334
 - **Plugins audited:** pyright-lsp 1.0.0, typescript-lsp 1.0.0
 - **Last audited:** 2026-12-01
+
+## Source manifest
+
+| Source | URL |
+|---|---|
 ```
 
 Then ask Claude to run the `claude-upgrade-audit` skill.

@@ -5,7 +5,7 @@
 #   model change   -> re-check standing instructions against the new model's guidance
 #   version change -> mechanics scan of the changelog (hooks, settings, env vars)
 #   plugin change  -> diff the plugin's skills and hooks against the audited version
-# Prints nothing when current. Always exits 0 — a hook must never block a session start.
+# Prints nothing when current. Always exits 0: a hook must never block a session start.
 # macOS/Linux counterpart to conformance-check.ps1.
 
 set +e
@@ -27,7 +27,7 @@ audited_plugins=$(field "Plugins audited")
 reasons=""
 add() { reasons="${reasons:+$reasons; }$1"; }
 
-# Model drift — the expensive one
+# Model drift: the expensive one
 # The session payload's full id first. settings.json holds an alias, and an alias can change
 # meaning under an unchanged file: on 2026-09-22 Claude Code 2.1.280 moved `opus[1m]` from
 # Opus 5 to Opus 5.5, and this check stayed quiet because the alias was already audited.
@@ -53,13 +53,13 @@ if [ -n "$model" ]; then
   fi
 fi
 
-# Claude Code version drift — mechanics only
+# Claude Code version drift: mechanics only
 current_ver=$(claude --version 2>/dev/null | grep -oE '^[0-9][0-9.]*')
 if [ -n "$current_ver" ] && [ -n "$audited_ver" ] && [ "$current_ver" != "$audited_ver" ]; then
   add "Claude Code $audited_ver -> $current_ver - mechanics scan"
 fi
 
-# Plugin drift — ANY plugin, not a named list. A plugin installed after the last
+# Plugin drift: ANY plugin, not a named list. A plugin installed after the last
 # audit can ship stale instructions or new hooks just as easily as an updated one.
 # Read from installed_plugins.json, not the cache dirs: an uninstall leaves its cache
 # dir behind, so the old directory scan reported removed plugins as installed (A69).

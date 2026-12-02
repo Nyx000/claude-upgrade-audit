@@ -4,7 +4,7 @@
 #   model change   -> re-check standing instructions against the new model's guidance
 #   version change -> mechanics scan of the changelog (hooks, settings, env vars)
 #   plugin change  -> diff the plugin's skills and hooks against the audited version
-# Prints nothing when current. Always exits 0 — a hook must never block a session start.
+# Prints nothing when current. Always exits 0: a hook must never block a session start.
 
 $ErrorActionPreference = 'Stop'
 
@@ -23,7 +23,7 @@ try {
 
     $reasons = @()
 
-    # Model drift — the expensive one
+    # Model drift: the expensive one
     try {
         # The session payload's full id first. settings.json holds an alias, and an alias can
         # change meaning under an unchanged file: on 2026-09-22 Claude Code 2.1.280 moved
@@ -55,7 +55,7 @@ try {
         }
     } catch { }
 
-    # Claude Code version drift — mechanics only
+    # Claude Code version drift: mechanics only
     try {
         $current = (& claude --version 2>$null) -replace '[^0-9.].*$', ''
         if ($current -and $auditedVersion -and $current.Trim() -ne $auditedVersion.Trim()) {
@@ -63,7 +63,7 @@ try {
         }
     } catch { }
 
-    # Plugin drift — ANY plugin, not a named list. A plugin installed after the last
+    # Plugin drift: ANY plugin, not a named list. A plugin installed after the last
     # audit can ship stale instructions or new hooks just as easily as an updated one.
     # Read from installed_plugins.json, not the cache dirs: an uninstall leaves its cache
     # dir behind, so the old directory scan reported removed plugins as installed (A69).
@@ -93,7 +93,7 @@ try {
     } catch { }
 
     if ($reasons.Count -gt 0) {
-        Write-Output ("Upgrade audit due: " + ($reasons -join '; ') + ". Run the 'claude-upgrade-audit' skill; ledger at ~/.claude/CONFORMANCE.md")
+        Write-Output ("Upgrade audit due: " + ($reasons -join '; ') + ". Run the 'claude-upgrade-audit' skill; ledger at $ledger")
     }
 } catch { }
 
